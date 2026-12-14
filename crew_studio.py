@@ -107,10 +107,10 @@ Ortalama puan 8.5 altındaysa veya [SES_1] etiketleri eksikse, nedenlerini madde
 Sadece gerçekten kusursuzsa sonuna mutlaka "ONAYLANDI" yaz.
 """
 
-# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (SOĞUKKANLI AI ASİSTANI TONU)
+# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (SİBER ÇEKİRDEK / HACKER MODU)
 async def text_to_mp3(text, output_path, voice="tr-TR-EmelNeural"):
-    # Hafif kalınlaştırılmış (pitch=-6Hz) ve net/keskin (rate=+6%) siberpunk AI asistanı tınısı
-    communicate = edge_tts.Communicate(text, voice, rate="+6%", pitch="-6Hz")
+    # Derinleştirilmiş (pitch=-16Hz) ve keskin/hızlı (rate=+10%) siberpunk arayüz sesi
+    communicate = edge_tts.Communicate(text, voice, rate="+10%", pitch="-16Hz")
     await communicate.save(output_path)
 
 def generate_audio_files(approved_draft, date_str):
