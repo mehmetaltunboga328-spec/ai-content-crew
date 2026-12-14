@@ -107,10 +107,9 @@ Ortalama puan 8.5 altındaysa veya [SES_1] etiketleri eksikse, nedenlerini madde
 Sadece gerçekten kusursuzsa sonuna mutlaka "ONAYLANDI" yaz.
 """
 
-# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (SİBER ÇEKİRDEK / HACKER MODU)
+# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (SOĞUKKANLI AI ASİSTANI TONU)
 async def text_to_mp3(text, output_path, voice="tr-TR-EmelNeural"):
-    # Derinleştirilmiş (pitch=-16Hz) ve keskin/hızlı (rate=+10%) siberpunk arayüz sesi
-    communicate = edge_tts.Communicate(text, voice, rate="+10%", pitch="-16Hz")
+    communicate = edge_tts.Communicate(text, voice, rate="+6%", pitch="-6Hz")
     await communicate.save(output_path)
 
 def generate_audio_files(approved_draft, date_str):
@@ -171,16 +170,3 @@ def run_studio(brief_text):
             f.write("## Üretilen Türkçe Ses Dosyaları\n" + "\n".join(f"- `{p}`" for p in audio_files) + "\n\n")
         f.write("## 1. Stratejist Kararı & Planlama\n" + strategy + "\n\n")
         f.write("## 2. Onaylı Üretim Çıktısı\n" + draft + "\n\n")
-        f.write("## 3. Eleştirmen Kalite Kontrol Raporu\n" + critique + "\n")
-
-    print(f"Tamamlandı! Dosya kaydedildi: {output_file}")
-
-if __name__ == "__main__":
-    girdi = os.environ.get("USER_BRIEF", "").strip()
-    if not girdi and os.path.exists("gorev.txt"):
-        with open("gorev.txt", "r", encoding="utf-8") as f:
-            girdi = f.read().strip()
-    if not girdi:
-        girdi = "Henüz spesifik bir konsept girilmedi; yüksek etkileşimli kısa dikey video kanalı için en kârlı 2 niş önerisi ve örnek ilk gün üretim planı hazırla."
-
-    run_studio(girdi)
