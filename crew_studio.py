@@ -1,23 +1,29 @@
 import os
 import datetime
 import requests
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 
 # 1. ÇOKLU SAĞLAYICI YÖNLENDİRİCİ (FALLBACK ROUTER)
 def ask_agent(system_prompt, user_message):
+    # Birincil Sağlayıcı: Google Gemini (Güncel SDK + gemini-3.5-flash-lite)
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if gemini_key:
         try:
-            genai.configure(api_key=gemini_key)
-            model = genai.GenerativeModel(
-                model_name="gemini-2.5-flash",
-                system_instruction=system_prompt
+            client = genai.Client(api_key=gemini_key)
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=user_message,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.7
+                )
             )
-            response = model.generate_content(user_message)
             return response.text
         except Exception as e:
             print(f"[Bilgi] Gemini kotası/hatası ({e}), yedek beyne (Groq) geçiliyor...")
 
+    # İkincil Sağlayıcı: Groq (Ücretsiz & Ultra Hızlı)
     groq_key = os.environ.get("GROQ_API_KEY")
     if groq_key:
         try:
@@ -28,7 +34,7 @@ def ask_agent(system_prompt, user_message):
                     "Content-Type": "application/json"
                 },
                 json={
-                    "model": "llama-3.3-70b-versatile",
+                    "model": "llama-3.1-8b-instant",
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_message}
