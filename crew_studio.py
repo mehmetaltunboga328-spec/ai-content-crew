@@ -1,52 +1,72 @@
 import os
+import time
 import datetime
 import requests
 from google import genai
 from google.genai import types
 
-# 1. ÇOKLU SAĞLAYICI YÖNLENDİRİCİ (FALLBACK ROUTER)
+# 1. KENDİNİ ONARAN ÇOKLU SAĞLAYICI YÖNLENDİRİCİ (AUTO-RETRY + DYNAMIC FALLBACK)
 def ask_agent(system_prompt, user_message):
-    # Birincil Sağlayıcı: Google Gemini (Güncel SDK + gemini-3.5-flash-lite)
+    # Birincil Sağlayıcı: Google Gemini (Anlık 503 yoğunluğuna karşı 2 deneme yapar)
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if gemini_key:
-        try:
-            client = genai.Client(api_key=gemini_key)
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=user_message,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    temperature=0.7
+        client = genai.Client(api_key=gemini_key)
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=user_message,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        temperature=0.7
+                    )
                 )
-            )
-            return response.text
-        except Exception as e:
-            print(f"[Bilgi] Gemini kotası/hatası ({e}), yedek beyne (Groq) geçiliyor...")
+                return response.text
+            except Exception as e:
+                print(f"[Bilgi] Gemini deneme {attempt+1} hatası: {e}")
+                time.sleep(4)
+        print("[Bilgi] Yedek beyne (Groq) geçiliyor...")
 
-    # İkincil Sağlayıcı: Groq (Ücretsiz & Ultra Hızlı)
+    # İkincil Sağlayıcı: Groq (Aktif modelleri otomatik bulur, asla 404 vermez)
     groq_key = os.environ.get("GROQ_API_KEY")
     if groq_key:
+        headers = {
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": "application/json"
+        }
         try:
-            res = requests.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {groq_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "llama-3.1-8b-instant",
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_message}
-                    ],
-                    "temperature": 0.7
-                },
-                timeout=45
-            )
-            res.raise_for_status()
-            return res.json()["choices"][0]["message"]["content"]
+            models_res = requests.get("https://api.groq.com/openai/v1/models", headers=headers, timeout=20)
+            models_res.raise_for_status()
+            available_models = [
+                m["id"] for m in models_res.json().get("data", [])
+                if "whisper" not in m["id"] and "guard" not in m["id"] and "tts" not in m["id"]
+            ]
+            # Öncelik sırası: güçlü ve hızlı sohbet modelleri
+            preferred = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b"]
+            ordered_models = [m for m in preferred if m in available_models] + [m for m in available_models if m not in preferred]
+
+            for model_id in ordered_models[:3]:
+                try:
+                    res = requests.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers=headers,
+                        json={
+                            "model": model_id,
+                            "messages": [
+                                {"role": "system", "content": system_prompt},
+                                {"role": "user", "content": user_message}
+                            ],
+                            "temperature": 0.7
+                        },
+                        timeout=45
+                    )
+                    res.raise_for_status()
+                    print(f"[Bilgi] Groq ({model_id}) başarıyla yanıt verdi.")
+                    return res.json()["choices"][0]["message"]["content"]
+                except Exception as model_err:
+                    print(f"[Bilgi] Groq model {model_id} atlandı: {model_err}")
         except Exception as e:
-            print(f"[Hata] Groq da yanıt veremedi: {e}")
+            print(f"[Hata] Groq bağlantı hatası: {e}")
 
     raise RuntimeError("Tüm AI sağlayıcılarının kotası dolu veya anahtarlar eksik!")
 
