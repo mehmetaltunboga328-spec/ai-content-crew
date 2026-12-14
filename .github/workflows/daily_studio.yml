@@ -23,10 +23,10 @@ jobs:
       - name: Python Kur
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Kutuphaneleri Yukle
-        run: pip install google-generativeai requests
+        run: pip install google-genai requests
 
       - name: Ajan Ekibini Calistir
         env:
