@@ -107,10 +107,10 @@ Ortalama puan 8.5 altındaysa veya [SES_1] etiketleri eksikse, nedenlerini madde
 Sadece gerçekten kusursuzsa sonuna mutlaka "ONAYLANDI" yaz.
 """
 
-# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (EDGE-TTS)
+# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (SİNEMATİK DERİN TON)
 async def text_to_mp3(text, output_path, voice="tr-TR-AhmetNeural"):
-    # Tok, otoriter ve dinamik anlatım için hızı hafif (+8%) optimize ediyoruz
-    communicate = edge_tts.Communicate(text, voice, rate="+8%")
+    # Sesi kalınlaştırıp (pitch=-12Hz) otoriter belgesel/fragman tınısına çekiyoruz
+    communicate = edge_tts.Communicate(text, voice, rate="+4%", pitch="-12Hz")
     await communicate.save(output_path)
 
 def generate_audio_files(approved_draft, date_str):
