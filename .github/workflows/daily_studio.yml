@@ -1,0 +1,44 @@
+name: Otonom Icerik Studyosu
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      user_brief:
+        description: 'Ajanlara vermek istedigin gorev veya prototip fikri'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  run-agents:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu Cek
+        uses: actions/checkout@v4
+
+      - name: Python Kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Kutuphaneleri Yukle
+        run: pip install google-generativeai requests
+
+      - name: Ajan Ekibini Calistir
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          USER_BRIEF: ${{ github.event.inputs.user_brief }}
+        run: python crew_studio.py
+
+      - name: Paketi Kaydet
+        run: |
+          git config user.name "AI Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add uretim_paketleri/
+          git commit -m "Gunluk ajan uretim paketi olusturuldu" || exit 0
+          git push
