@@ -1,13 +1,15 @@
 import os
+import re
 import time
+import asyncio
 import datetime
 import requests
+import edge_tts
 from google import genai
 from google.genai import types
 
 # 1. KENDİNİ ONARAN ÇOKLU SAĞLAYICI YÖNLENDİRİCİ (AUTO-RETRY + DYNAMIC FALLBACK)
 def ask_agent(system_prompt, user_message):
-    # Birincil Sağlayıcı: Google Gemini (Anlık 503 yoğunluğuna karşı 2 deneme yapar)
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if gemini_key:
         client = genai.Client(api_key=gemini_key)
@@ -27,7 +29,6 @@ def ask_agent(system_prompt, user_message):
                 time.sleep(4)
         print("[Bilgi] Yedek beyne (Groq) geçiliyor...")
 
-    # İkincil Sağlayıcı: Groq (Aktif modelleri otomatik bulur, asla 404 vermez)
     groq_key = os.environ.get("GROQ_API_KEY")
     if groq_key:
         headers = {
@@ -41,7 +42,6 @@ def ask_agent(system_prompt, user_message):
                 m["id"] for m in models_res.json().get("data", [])
                 if "whisper" not in m["id"] and "guard" not in m["id"] and "tts" not in m["id"]
             ]
-            # Öncelik sırası: güçlü ve hızlı sohbet modelleri
             preferred = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b"]
             ordered_models = [m for m in preferred if m in available_models] + [m for m in available_models if m not in preferred]
 
@@ -84,6 +84,15 @@ CREATOR_SYSTEM = """
 Sen üst düzey bir Yaratıcı Yönetmen, Senarist ve AI Prompt Mühendisisin.
 Stratejistin belirlediği yol haritasına sadık kalarak; istenen çıktıyı (video senaryoları, sahne bazlı İngilizce AI görsel/video promptları, seslendirme metinleri ve kurgu notları) profesyonel standartta üretirsin.
 Her sahnede görsel tutarlılığı koruyacak teknik detayları eksiksiz yazarsın.
+
+ÇOK ÖNEMLİ TEKNİK KURAL (SESLENDİRME MOTORU İÇİN):
+Ürettiğin her video için, dış ses sanatçısının okuyacağı saf Türkçe konuşma metnini (parantez içi efekt/sahne notu olmadan, sadece okunacak cümleleri) en alta mutlaka şu etiketlerle ekle:
+[SES_1]
+1. videonun baştan sona okunacak temiz Türkçe seslendirme metni...
+[/SES_1]
+[SES_2]
+2. videonun baştan sona okunacak temiz Türkçe seslendirme metni...
+[/SES_2]
 """
 
 CRITIC_SYSTEM = """
@@ -91,14 +100,32 @@ Sen acımasız bir Kalite Kontrol Direktörü ve Eleştirmensin.
 Üretilen işi şu 4 kritere göre 10 üzerinden puanla:
 1. Verilen ana prototip/hedef ile tam uyumlu mu?
 2. İlk saniyelerde dikkat çekme (Hook) ve elde tutma (Retention) gücü yüksek mi?
-3. Dil, kurgu ve teknik prompt detayları kusursuz mu?
+3. Dil, kurgu, teknik prompt detayları ve [SES_1] / [SES_2] etiketleri eksiksiz mi?
 4. Sıradan veya yüzeysel kalmış bir nokta var mı?
 
-Ortalama puan 8.5 altındaysa veya geliştirilebilecek herhangi bir nokta varsa, nedenlerini maddeler halinde sertçe eleştir ve sonuna mutlaka "REVİZYON GEREKLİ" yaz.
+Ortalama puan 8.5 altındaysa veya [SES_1] etiketleri eksikse, nedenlerini maddeler halinde sertçe eleştir ve sonuna mutlaka "REVİZYON GEREKLİ" yaz.
 Sadece gerçekten kusursuzsa sonuna mutlaka "ONAYLANDI" yaz.
 """
 
-# 3. DİNAMİK ÇALIŞMA MOTORU
+# 3. ÜCRETSİZ TÜRKÇE SESLENDİRME ÜRETİCİ (EDGE-TTS)
+async def text_to_mp3(text, output_path, voice="tr-TR-AhmetNeural"):
+    # Tok, otoriter ve dinamik anlatım için hızı hafif (+8%) optimize ediyoruz
+    communicate = edge_tts.Communicate(text, voice, rate="+8%")
+    await communicate.save(output_path)
+
+def generate_audio_files(approved_draft, date_str):
+    matches = re.findall(r"\[SES_(\d+)\](.*?)\[/SES_\1\]", approved_draft, flags=re.DOTALL)
+    saved_files = []
+    for vid_num, raw_text in matches:
+        clean_text = re.sub(r"\s+", " ", raw_text).strip()
+        if clean_text:
+            mp3_path = f"uretim_paketleri/{date_str}_video{vid_num}_ses.mp3"
+            asyncio.run(text_to_mp3(clean_text, mp3_path))
+            saved_files.append(mp3_path)
+            print(f"-> Ses dosyası üretildi: {mp3_path}")
+    return saved_files
+
+# 4. DİNAMİK ÇALIŞMA MOTORU
 def run_studio(brief_text):
     today = datetime.date.today().isoformat()
     print(f"[{today}] Evrensel Ajan Ekibi göreve başladı...")
@@ -111,7 +138,7 @@ def run_studio(brief_text):
 
     draft = ask_agent(
         CREATOR_SYSTEM,
-        f"Ana Görev:\n{brief_text}\n\nStratejistin Planı:\n{strategy}\n\nBu plana göre eksiksiz üretim paketini oluştur."
+        f"Ana Görev:\n{brief_text}\n\nStratejistin Planı:\n{strategy}\n\nBu plana göre eksiksiz üretim paketini oluştur. Her videonun saf konuşma metnini mutlaka [SES_1], [SES_2] etiketleri içine yaz."
     )
     print("-> 2/3 Üretici ilk taslağı hazırladı.")
 
@@ -130,14 +157,18 @@ def run_studio(brief_text):
         print(f"-> Eleştirmen yetersiz buldu, Tur {tur} derin düşünme/revizyon başlıyor...")
         draft = ask_agent(
             CREATOR_SYSTEM,
-            f"Eleştirmen şu eksikleri tespit etti:\n{critique}\n\nTüm eleştirileri gidererek çalışmayı çok daha derin ve kaliteli hale getirip yeniden yaz:\n\n{draft}"
+            f"Eleştirmen şu eksikleri tespit etti:\n{critique}\n\nTüm eleştirileri gidererek ve [SES_1], [SES_2] etiketlerini eksiksiz koruyarak yeniden yaz:\n\n{draft}"
         )
 
     os.makedirs("uretim_paketleri", exist_ok=True)
+    audio_files = generate_audio_files(draft, today)
+
     output_file = f"uretim_paketleri/{today}_paket.md"
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"# Otonom Ajan Üretim Raporu ({today})\n\n")
         f.write("## Verilen Görev / Prototip\n" + brief_text + "\n\n")
+        if audio_files:
+            f.write("## Üretilen Türkçe Ses Dosyaları\n" + "\n".join(f"- `{p}`" for p in audio_files) + "\n\n")
         f.write("## 1. Stratejist Kararı & Planlama\n" + strategy + "\n\n")
         f.write("## 2. Onaylı Üretim Çıktısı\n" + draft + "\n\n")
         f.write("## 3. Eleştirmen Kalite Kontrol Raporu\n" + critique + "\n")
