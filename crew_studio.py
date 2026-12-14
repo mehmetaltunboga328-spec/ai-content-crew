@@ -1,0 +1,129 @@
+import os
+import datetime
+import requests
+import google.generativeai as genai
+
+# 1. ÇOKLU SAĞLAYICI YÖNLENDİRİCİ (FALLBACK ROUTER)
+def ask_agent(system_prompt, user_message):
+    gemini_key = os.environ.get("GEMINI_API_KEY")
+    if gemini_key:
+        try:
+            genai.configure(api_key=gemini_key)
+            model = genai.GenerativeModel(
+                model_name="gemini-2.5-flash",
+                system_instruction=system_prompt
+            )
+            response = model.generate_content(user_message)
+            return response.text
+        except Exception as e:
+            print(f"[Bilgi] Gemini kotası/hatası ({e}), yedek beyne (Groq) geçiliyor...")
+
+    groq_key = os.environ.get("GROQ_API_KEY")
+    if groq_key:
+        try:
+            res = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {groq_key}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "model": "llama-3.3-70b-versatile",
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_message}
+                    ],
+                    "temperature": 0.7
+                },
+                timeout=45
+            )
+            res.raise_for_status()
+            return res.json()["choices"][0]["message"]["content"]
+        except Exception as e:
+            print(f"[Hata] Groq da yanıt veremedi: {e}")
+
+    raise RuntimeError("Tüm AI sağlayıcılarının kotası dolu veya anahtarlar eksik!")
+
+# 2. EVRENSEL AJAN ROLLERİ
+STRATEGIST_SYSTEM = """
+Sen çok yönlü bir Baş Stratejist ve Sistem Mimarısın.
+Sana verilen herhangi bir ham iş prototipini veya içerik fikrini derinlemesine analiz edersin.
+Görevin:
+1. Verilen fikrin hedef kitlesini, en yüksek etkileşim getirecek formatını ve görsel/anlatım stilini sıfırdan belirlemek.
+2. Algoritma ve kullanıcı davranışı açısından en verimli günlük üretim adedini ve yayın saatlerini kararlaştırmak.
+3. Üretici ajana net, uygulanabilir ve tutarlı bir yol haritası çıkarmak.
+"""
+
+CREATOR_SYSTEM = """
+Sen üst düzey bir Yaratıcı Yönetmen, Senarist ve AI Prompt Mühendisisin.
+Stratejistin belirlediği yol haritasına sadık kalarak; istenen çıktıyı (video senaryoları, sahne bazlı İngilizce AI görsel/video promptları, seslendirme metinleri ve kurgu notları) profesyonel standartta üretirsin.
+Her sahnede görsel tutarlılığı koruyacak teknik detayları eksiksiz yazarsın.
+"""
+
+CRITIC_SYSTEM = """
+Sen acımasız bir Kalite Kontrol Direktörü ve Eleştirmensin.
+Üretilen işi şu 4 kritere göre 10 üzerinden puanla:
+1. Verilen ana prototip/hedef ile tam uyumlu mu?
+2. İlk saniyelerde dikkat çekme (Hook) ve elde tutma (Retention) gücü yüksek mi?
+3. Dil, kurgu ve teknik prompt detayları kusursuz mu?
+4. Sıradan veya yüzeysel kalmış bir nokta var mı?
+
+Ortalama puan 8.5 altındaysa veya geliştirilebilecek herhangi bir nokta varsa, nedenlerini maddeler halinde sertçe eleştir ve sonuna mutlaka "REVİZYON GEREKLİ" yaz.
+Sadece gerçekten kusursuzsa sonuna mutlaka "ONAYLANDI" yaz.
+"""
+
+# 3. DİNAMİK ÇALIŞMA MOTORU
+def run_studio(brief_text):
+    today = datetime.date.today().isoformat()
+    print(f"[{today}] Evrensel Ajan Ekibi göreve başladı...")
+
+    strategy = ask_agent(
+        STRATEGIST_SYSTEM,
+        f"Kullanıcının Verdiği Görev / Prototip:\n{brief_text}\n\nBu görev için en ideal üretim planını, günlük video adedini, yayın saatlerini ve format kurallarını oluştur."
+    )
+    print("-> 1/3 Stratejist analiz ve planlamayı tamamladı.")
+
+    draft = ask_agent(
+        CREATOR_SYSTEM,
+        f"Ana Görev:\n{brief_text}\n\nStratejistin Planı:\n{strategy}\n\nBu plana göre eksiksiz üretim paketini oluştur."
+    )
+    print("-> 2/3 Üretici ilk taslağı hazırladı.")
+
+    critique = ""
+    for tur in range(1, 3):
+        critique = ask_agent(
+            CRITIC_SYSTEM,
+            f"Ana Görev:\n{brief_text}\n\nDeğerlendirilecek Üretim Paketi:\n{draft}"
+        )
+        print(f"-> 3/3 Eleştirmen Tur {tur} değerlendirmesini tamamladı.")
+
+        if "ONAYLANDI" in critique and "REVİZYON GEREKLİ" not in critique:
+            print("-> Kalite kontrol geçti! Çıktı onaylandı.")
+            break
+
+        print(f"-> Eleştirmen yetersiz buldu, Tur {tur} derin düşünme/revizyon başlıyor...")
+        draft = ask_agent(
+            CREATOR_SYSTEM,
+            f"Eleştirmen şu eksikleri tespit etti:\n{critique}\n\nTüm eleştirileri gidererek çalışmayı çok daha derin ve kaliteli hale getirip yeniden yaz:\n\n{draft}"
+        )
+
+    os.makedirs("uretim_paketleri", exist_ok=True)
+    output_file = f"uretim_paketleri/{today}_paket.md"
+    with open(output_file, "w", encoding="utf-8") as f:
+        f.write(f"# Otonom Ajan Üretim Raporu ({today})\n\n")
+        f.write("## Verilen Görev / Prototip\n" + brief_text + "\n\n")
+        f.write("## 1. Stratejist Kararı & Planlama\n" + strategy + "\n\n")
+        f.write("## 2. Onaylı Üretim Çıktısı\n" + draft + "\n\n")
+        f.write("## 3. Eleştirmen Kalite Kontrol Raporu\n" + critique + "\n")
+
+    print(f"Tamamlandı! Dosya kaydedildi: {output_file}")
+
+if __name__ == "__main__":
+    girdi = os.environ.get("USER_BRIEF", "").strip()
+    if not girdi and os.path.exists("gorev.txt"):
+        with open("gorev.txt", "r", encoding="utf-8") as f:
+            girdi = f.read().strip()
+    if not girdi:
+        girdi = "Henüz spesifik bir konsept girilmedi; yüksek etkileşimli kısa dikey video kanalı için en kârlı 2 niş önerisi ve örnek ilk gün üretim planı hazırla."
+
+    run_studio(girdi)
